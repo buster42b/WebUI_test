@@ -100,8 +100,6 @@ public class HLSToTextureRenderer : MonoBehaviour
             isPlaying = true;
             OnStreamStarted?.Invoke();
             
-            if (debugMode)
-                Debug.Log("HLS Stream started successfully");
         }
         catch (Exception e)
         {
@@ -187,9 +185,6 @@ public class HLSToTextureRenderer : MonoBehaviour
                 segmentQueue.Enqueue(trimmedLine);
             }
         }
-        
-        if (debugMode)
-            Debug.Log($"Parsed {segmentQueue.Count} segments from playlist");
     }
     
     private async Task PreloadSegments()

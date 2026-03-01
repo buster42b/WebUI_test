@@ -12,13 +12,16 @@ var unityWebView =
         var clonedTop = parseInt($last.css('top')) - 100;
         var $clone = $last.clone().insertAfter($last).css('top', clonedTop + '%');
         var $iframe =
-            $('<iframe style="position:relative; width:100%; height100%; border-style:none; display:none; pointer-events:auto;"></iframe>')
+            $('<iframe style="position:relative; width:100%; height:100%; border-style:none; display:none; pointer-events:auto;" allowfullscreen></iframe>')
             .attr('id', 'webview_' + name)
+            .attr('name', name)
             .appendTo($last)
             .on('load', function () {
                 $(this).attr('loaded', 'true');
                 var contents = $(this).contents();
                 var w = $(this)[0].contentWindow;
+                
+                // Handle unity: protocol links
                 contents.find('a').click(function (e) {
                     var href = $.trim($(this).attr('href'));
                     if (href.substr(0, 6) === 'unity:') {
@@ -27,7 +30,8 @@ var unityWebView =
                     }
                 });
 
-                contents.find('form').submit(function () {
+                // Handle unity: protocol forms
+                contents.find('form').submit(function (e) {
                     $this = $(this);
                     var action = $.trim($this.attr('action'));
                     if (action.substr(0, 6) === 'unity:') {
@@ -36,12 +40,17 @@ var unityWebView =
                             message += '?' + $this.serialize();
                         }
                         unityInstance.SendMessage(name, "CallFromJS", message);
-                        return false;
+                        e.preventDefault();
                     }
                     return true;
                 });
 
-                unityInstance.SendMessage(name, "CallOnLoaded", location.href);
+                // Notify Unity of successful load
+                unityInstance.SendMessage(name, "OnPageLoaded", w.location.href);
+            })
+            .on('error', function() {
+                // Notify Unity of load error
+                unityInstance.SendMessage(name, "OnPageError", "Failed to load page");
             });
     },
 
@@ -51,14 +60,14 @@ var unityWebView =
 
     setMargins: function (name, left, top, right, bottom) {
         var container = $('#gameContainer');
-        var r = window.devicePixelRatio;
-        var w0 = container.width() * r;
-        var h0 = container.height() * r;
+        var r = window.devicePixelRatio || 1;
+        var w0 = container.width();
+        var h0 = container.height();
 
-        var lp = left / w0 * 100;
-        var tp = top / h0 * 100;
-        var wp = (w0 - left - right) / w0 * 100;
-        var hp = (h0 - top - bottom) / h0 * 100;
+        var lp = (left / w0) * 100;
+        var tp = (top / h0) * 100;
+        var wp = ((w0 - left - right) / w0) * 100;
+        var hp = ((h0 - top - bottom) / h0) * 100;
 
         this.iframe(name)
             .css('left', lp + '%')
@@ -75,17 +84,32 @@ var unityWebView =
     },
 
     loadURL: function(name, url) {
-        this.iframe(name).attr('loaded', 'false')[0].contentWindow.location.replace(url);
+        var iframe = this.iframe(name);
+        if (iframe.length > 0) {
+            iframe.attr('loaded', 'false')[0].contentWindow.location.replace(url);
+        }
     },
 
     evaluateJS: function (name, js) {
-        $iframe = this.iframe(name);
-        if ($iframe.attr('loaded') === 'true') {
-            $iframe[0].contentWindow.eval(js);
-        } else {
-            $iframe.on('load', function(){
-                $(this)[0].contentWindow.eval(js);
-            });
+        var $iframe = this.iframe(name);
+        if ($iframe.length > 0) {
+            if ($iframe.attr('loaded') === 'true') {
+                try {
+                    $iframe[0].contentWindow.eval(js);
+                } catch (e) {
+                    console.error("JavaScript execution error:", e);
+                    unityInstance.SendMessage(name, "OnPageError", "JavaScript execution error: " + e.message);
+                }
+            } else {
+                $iframe.on('load', function(){
+                    try {
+                        $(this)[0].contentWindow.eval(js);
+                    } catch (e) {
+                        console.error("JavaScript execution error:", e);
+                        unityInstance.SendMessage(name, "OnPageError", "JavaScript execution error: " + e.message);
+                    }
+                });
+            }
         }
     },
 
@@ -97,4 +121,56 @@ var unityWebView =
         return $('#webview_' + name);
     },
 
+    // Additional helper methods
+    getURL: function(name) {
+        var iframe = this.iframe(name);
+        if (iframe.length > 0 && iframe.attr('loaded') === 'true') {
+            return iframe[0].contentWindow.location.href;
+        }
+        return null;
+    },
+
+    isLoaded: function(name) {
+        return this.iframe(name).attr('loaded') === 'true';
+    },
+
+    reload: function(name) {
+        var iframe = this.iframe(name);
+        if (iframe.length > 0) {
+            iframe[0].contentWindow.location.reload();
+        }
+    },
+
+    goBack: function(name) {
+        var iframe = this.iframe(name);
+        if (iframe.length > 0 && iframe.attr('loaded') === 'true') {
+            iframe[0].contentWindow.history.back();
+        }
+    },
+
+    goForward: function(name) {
+        var iframe = this.iframe(name);
+        if (iframe.length > 0 && iframe.attr('loaded') === 'true') {
+            iframe[0].contentWindow.history.forward();
+        }
+    },
+
+    setZIndex: function(name, zIndex) {
+        this.iframe(name).css('z-index', zIndex);
+    },
+
+    setOpacity: function(name, opacity) {
+        this.iframe(name).css('opacity', opacity);
+    },
+
+    // Event handlers for Unity communication
+    onLoadComplete: function(name, callback) {
+        // This method is called from Unity to set up load complete callback
+        // The actual callback is handled in the iframe's load event
+    },
+
+    onError: function(name, callback) {
+        // This method is called from Unity to set up error callback
+        // The actual callback is handled in the iframe's error event
+    }
 };
